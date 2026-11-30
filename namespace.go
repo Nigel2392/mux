@@ -46,6 +46,13 @@ func (m *Mux) Namespace(opts NamespaceOptions) Multiplexer {
 	return &namespace{Multiplexer: m, options: opts}
 }
 
+func NewNamespace(mux Multiplexer, opts NamespaceOptions) Multiplexer {
+	if opts.OnRouteAdded == nil && opts.OnRouteServe == nil {
+		panic("mux: NamespaceOptions must have at least one of OnRouteAdded or OnRouteServe set")
+	}
+	return &namespace{Multiplexer: mux, options: opts}
+}
+
 func (ns *namespace) Unwrap() Multiplexer {
 	return ns.Multiplexer
 }
