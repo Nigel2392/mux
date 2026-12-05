@@ -1,6 +1,10 @@
 package mux
 
-import "strconv"
+import (
+	"fmt"
+	"net/http"
+	"strconv"
+)
 
 type Variables map[string][]string
 
@@ -54,4 +58,72 @@ func makeVariables(route *Route, values []string, offset int) Variables {
 		}
 	}
 	return vars
+}
+
+// ReverseArgs returns captures in the order expected by PathInfo.Reverse.
+// Pass a target route and its variables or a request with a matched route.
+// If the optional variable map is omitted, a request supplies its captures.
+// Supply glob arguments explicitly when calling PathInfo.Reverse.
+func ReverseArgs(routeOrRequest any, vars ...Variables) ([]any, error) {
+	if len(vars) > 1 {
+		return nil, fmt.Errorf("%w: expected at most one variable map", ErrTooManyVariables)
+	}
+
+	var route *Route
+	var captures Variables
+
+	switch r := routeOrRequest.(type) {
+	case *http.Request:
+		if r == nil {
+			return nil, ErrRouteNotFound
+		}
+		route = RouteFromContext(r.Context())
+		if len(vars) == 0 {
+			captures = Vars(r)
+		}
+	case *Route:
+		route = r
+	default:
+		return nil, fmt.Errorf(
+			"wrong type, expected *Route or *http.Request, got %T: %w",
+			r, ErrRouteNotFound,
+		)
+	}
+
+	if route == nil || route.Path == nil {
+		return nil, ErrRouteNotFound
+	}
+
+	if len(vars) == 1 {
+		captures = vars[0]
+	}
+
+	used := make(map[string]int)
+	var args []any
+
+	for _, path := range route.Path.ancestors() {
+		matchers, err := path.boundMatchers()
+		if err != nil {
+			return nil, err
+		}
+		for i, matcher := range matchers {
+			if isGlobSegment(path.Path[i], matcher) {
+				return nil, fmt.Errorf("%w: glob arguments must be supplied explicitly", ErrInvalidMatcherArg)
+			}
+			if !matcher.Flags().Has(M_CAPTURE) {
+				continue
+			}
+
+			name := matcher.Name()
+			values := captures.GetAll(name)
+			n := used[name]
+			if n >= len(values) {
+				return nil, fmt.Errorf("%w: %s", ErrNotEnoughVariables, name)
+			}
+
+			args = append(args, values[n])
+			used[name]++
+		}
+	}
+	return args, nil
 }
