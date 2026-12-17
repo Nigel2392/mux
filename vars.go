@@ -110,7 +110,7 @@ func ReverseArgs(routeOrRequest any, vars ...Variables) ([]any, error) {
 			if isGlobSegment(path.Path[i], matcher) {
 				return nil, fmt.Errorf("%w: glob arguments must be supplied explicitly", ErrInvalidMatcherArg)
 			}
-			if !matcher.Flags().Has(M_CAPTURE) {
+			if !matcher.Flags().Has(M_CAPTURE) || matcher.Flags().Has(M_IMPLICIT) {
 				continue
 			}
 

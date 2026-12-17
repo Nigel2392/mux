@@ -1,6 +1,7 @@
 package mux
 
 import (
+	"context"
 	"slices"
 	"strings"
 )
@@ -64,11 +65,15 @@ func (m *Mux) Find(name string) *Route {
 }
 
 func (m *Mux) Reverse(name string, variables ...any) (string, error) {
+	return m.ReverseContext(context.Background(), name, variables...)
+}
+
+func (m *Mux) ReverseContext(ctx context.Context, name string, variables ...any) (string, error) {
 	route := m.Find(name)
 	if route == nil {
 		return "", ErrRouteNotFound
 	}
-	return route.Path.Reverse(variables...)
+	return route.Path.ReverseContext(ctx, variables...)
 }
 
 // RemoveRoute detaches a top-level route and its subtree.

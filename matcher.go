@@ -1,6 +1,7 @@
 package mux
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"strings"
@@ -14,6 +15,7 @@ const (
 	M_LITERAL MatcherFlag = 1 << iota
 	M_TERMINAL
 	M_CAPTURE
+	M_IMPLICIT
 )
 
 func (f MatcherFlag) Has(flag MatcherFlag) bool {
@@ -36,6 +38,12 @@ type BoundMatcher interface {
 	Literal() string
 	Format(b io.StringWriter, args []any) (consumed int, err error)
 	Match(path *PathBuf) (val string, ok bool)
+}
+
+// ContextFormatter can be implemented by a BoundMatcher to format segments
+// using context during PathInfo.ReverseContext.
+type ContextFormatter interface {
+	FormatContext(ctx context.Context, b io.StringWriter, args []any) (consumed int, err error)
 }
 
 type MatcherRegistry struct {

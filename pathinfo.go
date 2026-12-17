@@ -1,6 +1,7 @@
 package mux
 
 import (
+	"context"
 	"fmt"
 	"maps"
 	"net/http"
@@ -55,6 +56,12 @@ type Resolver interface {
 	Match(vars Variables, path []string) (bool, Variables)
 }
 
+// ContextResolver can be implemented by a Resolver to receive context during
+// PathInfo.ReverseContext.
+type ContextResolver interface {
+	ReverseContext(ctx context.Context, baseURL string, variables ...any) (string, error)
+}
+
 // PathInfo describes the local route pattern and its parent.
 type PathInfo struct {
 	IsGlob   bool
@@ -71,6 +78,7 @@ type PathPart struct {
 	Part       string
 	IsVariable bool
 	IsGlob     bool
+	Matcher    BoundMatcher
 }
 
 // NewPathInfo parses a route pattern using the default matcher registry. It
@@ -129,6 +137,8 @@ func (p *PathInfo) compile(registry *MatcherRegistry) ([]BoundMatcher, error) {
 		var matcher BoundMatcher
 		var err error
 		switch {
+		case part != nil && part.Matcher != nil:
+			matcher = part.Matcher
 		case part == nil || part.Part == "" && !part.IsVariable:
 			return nil, fmt.Errorf("%w: empty path segment", ErrInvalidMatcherArg)
 		case part.IsVariable:
@@ -300,6 +310,16 @@ func (p *PathInfo) Match(path []string, from int, variables Variables) (bool, in
 // Reverse renders the full path using positional variables. A glob consumes
 // the remaining arguments or hands them to its resolver.
 func (p *PathInfo) Reverse(variables ...any) (string, error) {
+	return p.ReverseContext(context.Background(), variables...)
+}
+
+// ReverseContext renders the full path using ctx and positional variables.
+// Matchers implementing ContextFormatter and resolvers implementing
+// ContextResolver receive ctx.
+func (p *PathInfo) ReverseContext(ctx context.Context, variables ...any) (string, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	separator := p.pathSyntax().separator
 	var result strings.Builder
 	result.WriteString(separator)
@@ -310,9 +330,17 @@ func (p *PathInfo) Reverse(variables ...any) (string, error) {
 		}
 		for i, matcher := range segments {
 			if path.Resolver != nil && isGlobSegment(path.Path[i], matcher) {
+				if cr, ok := path.Resolver.(ContextResolver); ok {
+					return cr.ReverseContext(ctx, result.String(), variables...)
+				}
 				return path.Resolver.Reverse(result.String(), variables...)
 			}
-			consumed, err := matcher.Format(&result, variables)
+			var consumed int
+			if cf, ok := matcher.(ContextFormatter); ok {
+				consumed, err = cf.FormatContext(ctx, &result, variables)
+			} else {
+				consumed, err = matcher.Format(&result, variables)
+			}
 			if err != nil {
 				return "", err
 			}
